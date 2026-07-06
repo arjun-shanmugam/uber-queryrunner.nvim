@@ -21,7 +21,7 @@ end
 local function find_placeholders(text)
   local seen = {}
   local ordered = {}
-  for placeholder in text:gmatch("%b{}") do
+  for placeholder in text:gmatch("{[%a_][%w_]*}") do
     if not seen[placeholder] then
       seen[placeholder] = true
       table.insert(ordered, placeholder)
@@ -43,7 +43,8 @@ local function format_query(query, callback)
     local placeholder = placeholders[i]
     vim.ui.input({ prompt = "Fill in " .. placeholder .. ": " }, function(value)
       if value == nil then
-        return -- user cancelled
+        vim.notify("uber_queryrunner: cancelled", vim.log.levels.WARN)
+        return
       end
       query = query:gsub(vim.pesc(placeholder), (value:gsub("%%", "%%%%")))
       step(i + 1)
@@ -62,6 +63,10 @@ local function run(cfg, filename, query)
 
   local query_file = vim.fn.tempname()
   local f = io.open(query_file, "w")
+  if not f then
+    vim.notify("uber_queryrunner: failed to open temp file " .. query_file, vim.log.levels.ERROR)
+    return
+  end
   f:write(query)
   f:close()
 
@@ -69,7 +74,7 @@ local function run(cfg, filename, query)
   local python = venv.python_path(cfg.venv_dir)
 
   local stderr_lines = {}
-  vim.fn.jobstart({
+  local job_id = vim.fn.jobstart({
     python,
     script_path,
     "--query-file",
@@ -100,6 +105,14 @@ local function run(cfg, filename, query)
       end
     end,
   })
+
+  if job_id <= 0 then
+    os.remove(query_file)
+    vim.notify("uber_queryrunner: failed to start job", vim.log.levels.ERROR)
+    return
+  end
+
+  vim.notify("uber_queryrunner: running query...", vim.log.levels.INFO)
 end
 
 --- Entry point, meant to be invoked from a visual-mode keymap.
@@ -117,7 +130,12 @@ function M.run_query()
   end
 
   vim.ui.input({ prompt = "CSV filename: " }, function(filename)
-    if filename == nil or filename == "" then
+    if filename == nil then
+      vim.notify("uber_queryrunner: cancelled", vim.log.levels.WARN)
+      return
+    end
+    if filename == "" then
+      vim.notify("uber_queryrunner: filename required", vim.log.levels.WARN)
       return
     end
     filename = filename:gsub("%.csv$", "")
