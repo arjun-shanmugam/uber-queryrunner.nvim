@@ -26,6 +26,13 @@ def main():
 
     qr = Client(user_email=args.user_email, interactive=False)
     cursor = qr.execute(args.datasource, sql, timeout=args.timeout)
+
+    if cursor.is_error:
+        error_type = cursor.metadata.get("error_type") or "unknown_error"
+        error_message = (cursor.metadata.get("error_message") or "").strip().splitlines()
+        first_line = error_message[0] if error_message else "no error message returned"
+        raise RuntimeError(f"[{error_type}] {first_line}")
+
     rows = list(cursor)
 
     with open(args.output, "w", newline="") as f:
